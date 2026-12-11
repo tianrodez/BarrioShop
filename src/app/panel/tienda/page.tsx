@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { StoreForm } from "@/components/stores/store-form";
 import { requireUser } from "@/lib/auth";
+import { readBarrioOptions } from "@/lib/store-schedule";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -30,12 +31,20 @@ async function StoreSetupBody() {
   if (user.role === "administrador") redirect("/panel");
 
   const supabase = await createSupabaseServerClient();
-  const { data: existingStore, error } = await supabase
-    .from("stores")
-    .select("id")
-    .eq("owner_id", user.id)
-    .limit(1)
-    .maybeSingle<{ id: string }>();
+  const [barrioRows, existingStoreResult] = await Promise.all([
+    supabase
+      .from("barrio_reference_points")
+      .select("barrio")
+      .order("barrio", { ascending: true }),
+    supabase
+      .from("stores")
+      .select("id")
+      .eq("owner_id", user.id)
+      .limit(1)
+      .maybeSingle<{ id: string }>(),
+  ]);
+  const barrios = readBarrioOptions(barrioRows.data);
+  const { data: existingStore, error } = existingStoreResult;
 
   if (error) {
     return (
@@ -57,7 +66,7 @@ async function StoreSetupBody() {
           después de que el equipo verifique la información.
         </p>
       </div>
-      <StoreForm ownerId={user.id} />
+      <StoreForm barrios={barrios} ownerId={user.id} />
     </section>
   );
 }

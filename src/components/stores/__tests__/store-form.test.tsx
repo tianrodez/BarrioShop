@@ -67,13 +67,17 @@ async function fillRequiredFields(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Nombre de la tienda"), "La Tiendita");
   await user.type(screen.getByLabelText("Tipo de comercio"), "Tienda");
   await user.type(screen.getByLabelText("Dirección"), "Calle 1 #2-3");
-  await user.type(screen.getByLabelText("Barrio"), "Castilla");
+  await user.selectOptions(screen.getByLabelText("Barrio"), "Castilla");
   await user.type(screen.getByLabelText("UPZ"), "Castilla");
   await user.type(screen.getByLabelText("WhatsApp"), "573001112233");
-  await user.type(
-    screen.getByLabelText("Horario de atención"),
-    "Lunes a sábado, 8:00 a. m. a 7:00 p. m.",
-  );
+  // The schedule is picked, not typed: day range plus the two clock controls.
+  await user.selectOptions(screen.getByLabelText("Días"), "Lun–Sáb");
+  fireEvent.change(screen.getByLabelText("Abre"), {
+    target: { value: "08:00" },
+  });
+  fireEvent.change(screen.getByLabelText("Cierra"), {
+    target: { value: "19:00" },
+  });
   await user.upload(
     screen.getByLabelText("Foto de la tienda"),
     new File(["photo"], "tienda.png", { type: "image/png" }),
@@ -132,7 +136,7 @@ describe("StoreForm", () => {
       upz: "Castilla",
       reference_place: null,
       whatsapp: "573001112233",
-      opening_hours: "Lunes a sábado, 8:00 a. m. a 7:00 p. m.",
+      opening_hours: "Lun–Sáb · 8:00 a.m. – 7:00 p.m.",
       location: "SRID=4326;POINT(-74.151 4.625)",
     });
     expect(storeInsert.mock.calls[0][0]).not.toHaveProperty("status");
@@ -227,5 +231,58 @@ describe("StoreForm", () => {
     expect(fnPush).not.toHaveBeenCalled();
     expect(fnRefresh).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+  it("opens the edit form with the saved schedule in its controls", async () => {
+    render(
+      <StoreForm
+        barrios={["Castilla", "Timiza"]}
+        initialStore={{
+          id: "store-1",
+          name: "La Tiendita",
+          storeType: "Tienda",
+          address: "Calle 1 #2-3",
+          barrio: "Timiza",
+          upz: "Castilla",
+          referencePlace: "",
+          whatsapp: "573001112233",
+          openingHours: "Lun–Dom · 6:00 a.m. – 8:00 p.m.",
+          status: "published",
+          photoUrl: null,
+          point: { latitude: 4.625, longitude: -74.151 },
+        }}
+        ownerId="owner-1"
+      />,
+    );
+
+    // The barrio select only offers the barrios it was given.
+    expect(screen.getByLabelText("Barrio")).toHaveValue("Timiza");
+    expect(screen.getByLabelText("Días")).toHaveValue("Lun–Dom");
+    expect(screen.getByLabelText("Abre")).toHaveValue("06:00");
+    expect(screen.getByLabelText("Cierra")).toHaveValue("20:00");
+  });
+
+  it("asks for the schedule again when the stored value cannot be parsed", async () => {
+    render(
+      <StoreForm
+        initialStore={{
+          id: "store-1",
+          name: "La Tiendita",
+          storeType: "Tienda",
+          address: "Calle 1 #2-3",
+          barrio: "Castilla",
+          upz: "Castilla",
+          referencePlace: "",
+          whatsapp: "573001112233",
+          openingHours: "Lunes a sábado, 8:00 a. m. a 7:00 p. m.",
+          status: "published",
+          photoUrl: null,
+          point: { latitude: 4.625, longitude: -74.151 },
+        }}
+        ownerId="owner-1"
+      />,
+    );
+
+    expect(screen.getByLabelText("Días")).toHaveValue("");
+    expect(screen.getByText(/Horario guardado:/)).toBeInTheDocument();
   });
 });
