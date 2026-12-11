@@ -29,7 +29,28 @@ set name = excluded.name,
     file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
 
+-- Supabase hosted owns storage.objects and normally enables RLS already;
+-- running `alter table ... enable row level security` there fails with
+-- "must be owner of table objects". Enable it only when the migration owns
+-- the table (the local harness); if the project already enabled it, keep it.
 -- alter table storage.objects enable row level security;
+do $$
+begin
+  if exists (
+    select 1
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'storage'
+      and c.relname = 'objects'
+      and not c.relrowsecurity
+  ) then
+    execute 'alter table storage.objects enable row level security';
+  end if;
+exception
+  when insufficient_privilege then
+    raise notice 'storage.objects RLS is managed by Supabase; skipping';
+end
+$$;
 
 drop policy if exists store_photos_insert_owner on storage.objects;
 create policy store_photos_insert_owner
