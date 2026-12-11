@@ -88,24 +88,77 @@ Con esa sesión, `/panel` muestra la consola de administración. `/admin` no exi
 
 En **Authentication → URL Configuration**:
 
-- **Site URL:** `https://tu-app.vercel.app`
+- **Site URL:** `https://tu-app.vercel.app` — **nunca** `http://localhost:3000`, o los enlaces de los correos apuntan a tu máquina.
 - **Redirect URLs:** `https://tu-app.vercel.app/**` y, si usas previews, `https://*-TU-EQUIPO.vercel.app/**`
-
-La confirmación de correo está desactivada para las demostraciones, así que el registro crea la sesión de inmediato y no envía correos. Si se vuelve a activar, los enlaces de confirmación usan el Site URL.
 
 ### Confirmación de correo (modo demostración)
 
-Para las demostraciones la confirmación de correo está **desactivada** en el proyecto hosted: el registro inicia sesión directamente y no depende de un SMTP. Esto evita el error `email rate limit exceeded` del SMTP integrado y permite crear cuentas nuevas durante una demo.
+Para las demostraciones la confirmación de correo puede quedar **desactivada** en el proyecto hosted. El repositorio no cambia ese ajuste por sí solo: hay que aplicarlo en el proyecto (Dashboard o Management API). Con el toggle apagado, el registro inicia sesión directamente y no depende de un SMTP, lo que evita el error `email rate limit exceeded` del SMTP integrado y permite crear cuentas nuevas durante una demo.
 
-En el proyecto hosted: **Authentication → Providers → Email → Confirm email: OFF**. En el stack local ya viene así con `enable_confirmations = false` en `supabase/config.toml`.
+En el proyecto hosted: **Authentication → Providers → Email → Confirm email: OFF**. También se puede automatizar:
+
+```bash
+curl -X PATCH "https://api.supabase.com/v1/projects/TU-PROJECT-REF/config/auth" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"mailer_autoconfirm": true}'
+```
+
+Verifica que el proyecto quedó con `mailer_autoconfirm: true`:
+
+```bash
+curl -s "https://TU-PROJECT-REF.supabase.co/auth/v1/settings" \
+  -H "apikey: TU-PUBLISHABLE-KEY"
+```
+
+En el stack local ya viene así con `enable_confirmations = false` en `supabase/config.toml`.
 
 Es una decisión de prototipo, no de producción abierta al público: sin confirmación, cualquiera puede registrarse con un correo que no controla. Antes de abrir la app a usuarios reales hay que:
 
-1. Configurar un SMTP propio (Resend, SendGrid, Postmark, SES) con el dominio verificado.
+1. Configurar un SMTP propio (ver abajo) con el dominio verificado.
 2. Volver a activar **Confirm email** en el Dashboard (o `mailer_autoconfirm: false` en la Management API de Supabase).
 3. Poner `enable_confirmations = true` en `supabase/config.toml` si se usa el stack local.
 
 Las cuentas creadas mientras estaba desactivado quedan confirmadas; las que hayan quedado pendientes de antes no se confirman retroactivamente.
+
+### SMTP propio
+
+El SMTP integrado de Supabase solo envía a los correos del equipo del proyecto y a **2 correos por hora**, de ahí el `email rate limit exceeded`. Con SMTP propio el proyecto envía a cualquier dirección.
+
+En **Authentication → Emails → SMTP Settings**. Para una cuenta de Gmail (suficiente para un demo):
+
+| Campo        | Valor                                     |
+| ------------ | ----------------------------------------- |
+| Host         | `smtp.gmail.com`                          |
+| Port         | `465`                                     |
+| Username     | el correo completo de Gmail               |
+| Password     | contraseña de aplicación de 16 caracteres |
+| Sender email | el mismo correo de Gmail                  |
+| Sender name  | `BarrioShop`                              |
+
+Gmail exige verificación en dos pasos activa para generar la contraseña de aplicación (`myaccount.google.com/apppasswords`), y solo permite enviar desde la propia cuenta o un alias verificado. Sus límites son ~500 destinatarios por día (2000 en Workspace), y un remitente de Gmail suele caer en spam.
+
+Al guardar SMTP propio, Supabase impone **30 correos por hora**: súbelo en **Authentication → Rate Limits**.
+
+Con SMTP configurado, **Enable Email provider** debe quedar en ON en **Authentication → Sign In / Providers → Email**, o el registro falla con "Email signups are disabled".
+
+### Plantilla de confirmación y `/auth/confirm`
+
+El enlace del correo no puede apuntar a `{{ .ConfirmationURL }}`. Ese enlace vuelve al Site URL con un `?code=` que exige el verificador PKCE del mismo navegador, así que el canje falla cuando el correo se abre en otro dispositivo (y en este proyecto no hay ningún componente que lo canjee al aterrizar).
+
+`src/app/auth/confirm/route.ts` canjea el token en el servidor y deja la sesión escrita en cookies, así que funciona desde cualquier navegador. En **Authentication → Emails → Confirm signup**, reemplaza el cuerpo por:
+
+```html
+<h2>Confirma tu correo</h2>
+<p>Abre el enlace para confirmar la cuenta y entrar a BarrioShop.</p>
+<p>
+  <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup"
+    >Confirmar correo</a
+  >
+</p>
+```
+
+El `next` opcional solo acepta rutas del mismo sitio; cualquier URL absoluta se descarta y se entra a `/`.
 
 ## Desarrollo local
 
