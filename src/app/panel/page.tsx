@@ -14,6 +14,7 @@ import {
   type StoreStatus,
   type VerificationDocumentType,
 } from "@/lib/store-form-model";
+import { readBarrioOptions } from "@/lib/store-schedule";
 import Link from "next/link";
 
 type StoreRow = {
@@ -58,15 +59,23 @@ async function PanelBody() {
   }
 
   const supabase = await createSupabaseServerClient();
-  const { data: store, error: storeError } = await supabase
-    .from("stores")
-    .select(
-      "id, name, store_type, address, barrio, upz, reference_place, whatsapp, opening_hours, location, photo_url, status, rejection_note",
-    )
-    .eq("owner_id", user.id)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle<StoreRow>();
+  const [barrioRows, storeResult] = await Promise.all([
+    supabase
+      .from("barrio_reference_points")
+      .select("barrio")
+      .order("barrio", { ascending: true }),
+    supabase
+      .from("stores")
+      .select(
+        "id, name, store_type, address, barrio, upz, reference_place, whatsapp, opening_hours, location, photo_url, status, rejection_note",
+      )
+      .eq("owner_id", user.id)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle<StoreRow>(),
+  ]);
+  const barrios = readBarrioOptions(barrioRows.data);
+  const { data: store, error: storeError } = storeResult;
 
   if (storeError) {
     return <p role="alert">No pudimos cargar el perfil de tu tienda.</p>;
@@ -84,7 +93,7 @@ async function PanelBody() {
             revisión.
           </p>
         </div>
-        <StoreForm ownerId={user.id} />
+        <StoreForm barrios={barrios} ownerId={user.id} />
       </section>
     );
   }
@@ -145,6 +154,7 @@ async function PanelBody() {
         </p>
       ) : null}
       <StoreForm
+        barrios={barrios}
         ownerId={user.id}
         initialStore={editorStore}
         verificationDocuments={verificationDocuments}

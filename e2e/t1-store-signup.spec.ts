@@ -32,12 +32,13 @@ test("T1: a merchant registers and creates the store with its profile", async ({
   await page
     .getByLabel("Dirección", { exact: true })
     .fill("Calle 40 Sur # 78-25");
-  await page.getByLabel("Barrio", { exact: true }).fill("Castilla");
+  await page.getByLabel("Barrio", { exact: true }).selectOption("Castilla");
   await page.getByLabel("UPZ", { exact: true }).fill("Bavaria - Santa Rita");
   await page.getByLabel("WhatsApp", { exact: true }).fill("573001112233");
-  await page
-    .getByLabel("Horario de atención", { exact: true })
-    .fill("Lun a Sáb 6:00-13:00");
+  // The refinement turned the schedule into selectors: day range + two clocks.
+  await page.getByLabel("Días", { exact: true }).selectOption("Lun–Sáb");
+  await page.getByLabel("Abre", { exact: true }).fill("06:00");
+  await page.getByLabel("Cierra", { exact: true }).fill("13:00");
 
   // HU02 CA2: the store needs the point the merchant marked; clicking the
   // Leaflet surface is what sets it.

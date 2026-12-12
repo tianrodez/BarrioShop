@@ -21,6 +21,12 @@ import {
   type StoreStatus,
   type VerificationDocumentType,
 } from "@/lib/store-form-model";
+import {
+  composeOpeningHours,
+  KENNEDY_BARRIOS,
+  OPENING_DAYS,
+  parseOpeningHours,
+} from "@/lib/store-schedule";
 
 const STORE_PHOTO_LIMIT = 500 * 1024;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -37,6 +43,8 @@ type StoreFormProps = {
   ownerId: string;
   initialStore?: StoreEditorRecord | null;
   verificationDocuments?: VerificationDocumentType[];
+  /** Barrios the merchant may pick; the page reads them from the database. */
+  barrios?: readonly string[];
 };
 
 function fileExtension(file: File): string {
@@ -52,6 +60,21 @@ function randomObjectName(file: File): string {
   return `${id}.${fileExtension(file)}`;
 }
 
+type ScheduleFields = {
+  days: string;
+  opensAt: string;
+  closesAt: string;
+};
+
+/** The three controls that make up the one `opening_hours` string. */
+function readSchedule(formData: FormData): ScheduleFields {
+  return {
+    days: String(formData.get("opening_days") ?? "").trim(),
+    opensAt: String(formData.get("opening_from") ?? "").trim(),
+    closesAt: String(formData.get("opening_to") ?? "").trim(),
+  };
+}
+
 function getFormFields(formData: FormData): StoreFormFields {
   return {
     name: String(formData.get("name") ?? "").trim(),
@@ -61,7 +84,7 @@ function getFormFields(formData: FormData): StoreFormFields {
     upz: String(formData.get("upz") ?? "").trim(),
     referencePlace: String(formData.get("reference_place") ?? "").trim(),
     whatsapp: String(formData.get("whatsapp") ?? "").trim(),
-    openingHours: String(formData.get("opening_hours") ?? "").trim(),
+    openingHours: composeOpeningHours(readSchedule(formData)),
   };
 }
 
@@ -78,8 +101,16 @@ export function StoreForm({
   ownerId,
   initialStore = null,
   verificationDocuments = [],
+  barrios = KENNEDY_BARRIOS,
 }: StoreFormProps) {
   const router = useRouter();
+  // HU02 CA1: the saved schedule opens in the same controls the merchant used,
+  // so editing never rewrites hours they did not touch.
+  const initialSchedule = initialStore
+    ? parseOpeningHours(initialStore.openingHours)
+    : null;
+  const scheduleNeedsReset =
+    Boolean(initialStore?.openingHours) && !initialSchedule;
   const [point, setPoint] = useState<StorePoint | null>(
     initialStore?.point ?? null,
   );
@@ -156,6 +187,10 @@ export function StoreForm({
     }
 
     const formData = new FormData(event.currentTarget);
+    if (!composeOpeningHours(readSchedule(formData))) {
+      setErrorMessage("Selecciona los días y las horas de atención.");
+      return;
+    }
     const parsed = parseStoreFields(getFormFields(formData));
     if (!parsed.success) {
       setFieldErrors(parsed.errors);
@@ -351,22 +386,32 @@ export function StoreForm({
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="store-barrio">Barrio</Label>
-          <Input
+          <select
             aria-describedby={
               fieldErrors.barrio ? "store-barrio-error" : undefined
             }
             aria-invalid={fieldErrors.barrio ? true : undefined}
+            className="h-10 rounded-md border bg-background px-3 text-base md:text-sm"
             defaultValue={initialStore?.barrio ?? ""}
             id="store-barrio"
             name="barrio"
             required
-          />
+          >
+            <option value="">Selecciona el barrio</option>
+            {barrios.map((barrio) => (
+              <option key={barrio} value={barrio}>
+                {barrio}
+              </option>
+            ))}
+          </select>
           <FieldMessage id="store-barrio-error" message={fieldErrors.barrio} />
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="store-upz">UPZ</Label>
           <Input
-            aria-describedby={fieldErrors.upz ? "store-upz-error" : undefined}
+            aria-describedby={
+              fieldErrors.upz ? "store-upz-error" : "store-upz-hint"
+            }
             aria-invalid={fieldErrors.upz ? true : undefined}
             defaultValue={initialStore?.upz ?? ""}
             id="store-upz"
@@ -374,6 +419,10 @@ export function StoreForm({
             required
           />
           <FieldMessage id="store-upz-error" message={fieldErrors.upz} />
+          <p className="text-sm text-muted-foreground" id="store-upz-hint">
+            La UPZ (Unidad de Planeamiento Zonal) agrupa varios barrios de
+            Bogotá; por ejemplo, Bavaria - Santa Rita.
+          </p>
         </div>
         <div className="flex flex-col gap-2 sm:col-span-2">
           <Label htmlFor="store-reference">
@@ -419,22 +468,78 @@ export function StoreForm({
             Incluye el indicativo del país; por ejemplo, 573001112233.
           </p>
         </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="store-hours">Horario de atención</Label>
-          <Input
-            aria-describedby={
-              fieldErrors.openingHours ? "store-hours-error" : undefined
-            }
-            aria-invalid={fieldErrors.openingHours ? true : undefined}
-            defaultValue={initialStore?.openingHours ?? ""}
-            id="store-hours"
-            name="opening_hours"
-            required
-          />
+        <div className="flex flex-col gap-2 sm:col-span-2">
+          <p className="text-sm font-medium">Horario de atención</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="flex flex-col gap-1.5">
+              <Label
+                className="text-xs text-muted-foreground"
+                htmlFor="store-hours-days"
+              >
+                Días
+              </Label>
+              <select
+                aria-describedby={
+                  fieldErrors.openingHours ? "store-hours-error" : undefined
+                }
+                aria-invalid={fieldErrors.openingHours ? true : undefined}
+                className="h-10 rounded-md border bg-background px-3 text-base md:text-sm"
+                defaultValue={initialSchedule?.days ?? ""}
+                id="store-hours-days"
+                name="opening_days"
+                required
+              >
+                <option value="">Selecciona los días</option>
+                {OPENING_DAYS.map((days) => (
+                  <option key={days} value={days}>
+                    {days}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label
+                className="text-xs text-muted-foreground"
+                htmlFor="store-hours-from"
+              >
+                Abre
+              </Label>
+              <Input
+                className="h-10"
+                defaultValue={initialSchedule?.opensAt ?? ""}
+                id="store-hours-from"
+                name="opening_from"
+                required
+                type="time"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label
+                className="text-xs text-muted-foreground"
+                htmlFor="store-hours-to"
+              >
+                Cierra
+              </Label>
+              <Input
+                className="h-10"
+                defaultValue={initialSchedule?.closesAt ?? ""}
+                id="store-hours-to"
+                name="opening_to"
+                required
+                type="time"
+              />
+            </div>
+          </div>
           <FieldMessage
             id="store-hours-error"
             message={fieldErrors.openingHours}
           />
+          {scheduleNeedsReset ? (
+            <p className="text-sm text-muted-foreground">
+              Horario guardado: {initialStore?.openingHours}. Elígelo de nuevo
+              para actualizarlo.
+            </p>
+          ) : null}
         </div>
       </section>
 

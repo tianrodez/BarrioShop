@@ -73,9 +73,10 @@ export function SignupForm() {
     return (
       <div className="flex flex-col gap-4">
         <p role="status" className="text-sm">
-          Revisa tu correo electrónico para confirmar la cuenta y luego{" "}
+          Revisa tu correo electrónico para confirmar la cuenta. El enlace te
+          deja con la sesión iniciada; si ya lo cerraste, puedes{" "}
           <Link href="/login" className="underline underline-offset-4">
-            inicia sesión
+            iniciar sesión
           </Link>
           .
         </p>

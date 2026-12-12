@@ -38,7 +38,10 @@ export const storeFormSchema = z.object({
       (value) => /^[0-9]{8,15}$/.test(value.replace(/\D/g, "")),
       "Escribe un WhatsApp con indicativo de país y solo dígitos.",
     ),
-  openingHours: z.string().trim().min(3, "Escribe el horario de atención."),
+  openingHours: z
+    .string()
+    .trim()
+    .min(3, "Selecciona los días y las horas de atención."),
 });
 
 export type StoreFieldErrors = Partial<Record<keyof StoreFormFields, string>>;
